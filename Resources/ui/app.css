@@ -682,12 +682,14 @@ a:focus-visible,
 .jed.bad { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 
 /* ───────── 密码 ───────── */
-/* 密码卡在上占整行宽度，打字员在下、水平居中于卡片 */
+/* 密码屏在上占整行宽度、打字员在下居中；屏幕是框、支架接在框下 */
 .pw-stage { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 auto; }
-/* 密码框做成显示器：密码是屏里的字，屏下面接颈和脚，人物坐在它前面敲键 */
-/* 屏幕不做底座：底座正中会和小人的头撞在一起 */
-.pw-monitor { display: flex; justify-content: center; width: 100%; }
-.pw-monitor .pw-card { width: min(280px, 100%); min-height: 56px; padding: 10px 12px; border: 1.5px solid var(--dim); border-radius: 9px; }
+/* 密码框做成显示器：粗边（6px）与小人线等效同宽，框下接倒T支架，横杠不超出屏框 */
+.pw-monitor { position: relative; display: flex; justify-content: center; width: 100%; margin-bottom: 10px; }
+.pw-monitor .pw-card { width: 100%; }
+.pw-stand { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); width: 5px; height: 10px; background: var(--fg); }
+.pw-stand::after { content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 31px; height: 5px; border-radius: 2px; background: var(--fg); }
+.pw-card::after { content: ''; position: absolute; right: 9px; bottom: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--fg); opacity: .55; }
 /* 线条小狗风：线色跟 --fg 走（暗色白线、浅色黑线），填充只盖一层极淡的面色 */
 .pw-guy {
   flex: 0 0 auto;
@@ -704,9 +706,6 @@ a:focus-visible,
 }
 .pw-guy .guy-arm path { fill: none; stroke: var(--gu-line); stroke-width: 1.25; }
 .pw-guy .guy-arm circle { fill: var(--gu-line); stroke: none; }
-.pw-guy .guy-hair { fill: none; stroke: var(--gu-line); stroke-width: 1.2; }
-/* 敲键形态默认藏起来，由 app.js 交叉淡入 */
-.pw-guy .arm-type { opacity: 0; }
 /* 键帽是实心素块：底色 .7，按下时动画把不透明度推到 1（app.js 的 KEY_O 与这里同值） */
 .pw-guy .guy-keys rect { fill: var(--gu-line); stroke: none; opacity: .7; }
 /* 动画只动图形自己的包围盒：胳膊绕肩抬落、键帽下沉、人头轻点；身体不参与动画 */
@@ -716,8 +715,11 @@ a:focus-visible,
 .guy-sweat { opacity: 0; fill: var(--gu-line); stroke: none; }
 
 .pw-card {
-  /* 高度跟内容走：一行 30px 行高 + 上下 10px 内边距 + 2px 边框 = 52px，长密码自动增高 */
-  min-height: 52px;
+  /* 高度按最大位数（64 位、3 行）锁死：3 行行高 + 上下 10px 内边距 + 6px 边框，切长度不跳高 */
+  position: relative;
+  border: 6px solid var(--fg);
+  height: calc(var(--fs-pw) * 1.5 * 3 + 32px);
+  min-height: calc(var(--fs-pw) * 1.5 * 3 + 32px);
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -728,6 +730,10 @@ a:focus-visible,
   text-align: center;
   user-select: text;
 }
+/* 输入光标：逐字显现时跟在末尾闪，敲完 1.2s 后由 app.js 摘掉 */
+.pw-cursor { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -.12em; background: var(--fg); animation: pwBlink 1s steps(1) infinite; }
+@keyframes pwBlink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pw-cursor { animation: none; } }
 #pw-lenv, #pw-defv, #fs-pxv { font-weight: 600; color: var(--fg); }
 /* 长度读数定宽两位、等宽数字：拖动滑块时右侧不跳 */
 #pw-lenv { display: inline-block; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }

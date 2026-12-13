@@ -1101,14 +1101,24 @@ let scrambleSeq = 0; // 只有最新一轮解码能写 DOM
 
 /* 逐字显现：每帧只写最终密码的真实前缀，显现字数单调增加；
    新一轮开始后旧循环立即退出，避免多个 rAF 并发写同一个元素 */
+/* 写密码文本：textContent 写字，必要时在末尾拼一个光标节点（不用 innerHTML，密码内容不进 HTML 解析） */
+function setPwText(el, text, withCursor) {
+  el.textContent = text;
+  if (withCursor) {
+    const cur = document.createElement('span');
+    cur.className = 'pw-cursor';
+    cur.setAttribute('aria-hidden', 'true');
+    el.appendChild(cur);
+  }
+}
 function scrambleText(el, target, dur = 380) {
   if (REDUCED) { el.textContent = target; return; }
   const seq = ++scrambleSeq;
   // 先按最终文本占住高度，否则内容驱动的卡片会随字数增长忽高忽低；
   // 量完立刻清空，第一帧之前 DOM 就是合法的空前缀，不会闪一下旧密码
-  el.textContent = target;
+  setPwText(el, target, true);
   el.style.minHeight = el.offsetHeight + 'px';
-  el.textContent = '';
+  setPwText(el, '', true);
   const t0 = performance.now();
   const n = target.length;
   let count = 0;
@@ -1116,8 +1126,13 @@ function scrambleText(el, target, dur = 380) {
     if (seq !== scrambleSeq) return;
     const p = Math.min(1, (now - t0) / dur);
     const next = p >= 1 ? n : Math.round(n * p);
-    if (next > count) { count = next; el.textContent = target.slice(0, count); }
-    if (p >= 1) { el.style.minHeight = ''; return; }
+    if (next > count) { count = next; setPwText(el, target.slice(0, count), true); }
+    if (p >= 1) {
+      el.style.minHeight = '';
+      setPwText(el, target, true);
+      setTimeout(() => { if (seq === scrambleSeq) el.textContent = target; }, 1200);
+      return;
+    }
     requestAnimationFrame(frame);
   })(t0);
 }
@@ -1144,17 +1159,17 @@ function regenPassword(animate = true, short = false) {
   if (pwEmpty) pwEmpty.hidden = !!pw;
   syncEmptyBtns();
   if (animate) {
-    // 完整版时长跟着长度走：6 位 500ms、20 位 600ms、64 位 1200ms，约每帧出一个字
-    const dur = Math.min(1200, Math.max(500, pw.length * 30));
+    // 完整版时长跟着长度走：6 位 800ms、20 位 800ms、64 位 1400ms，不一闪而过
+    const dur = Math.min(1400, Math.max(800, pw.length * 40));
     scrambleText(pwOut, pw, short ? 160 : dur);
-    playGuy(short, short ? 160 : dur);
+    requestGuy(short, short ? 160 : dur);
   } else {
     scrambleSeq++; // 丢弃可能还在跑的解码循环
     pwOut.style.minHeight = '';
     pwOut.textContent = pw;
   }
   if (animate && !REDUCED) {
-    pwOut.animate([{ borderColor: cssVar('--accent-line') }, { borderColor: cssVar('--line') }], { duration: 520, easing: 'ease-out' });
+    pwOut.animate([{ borderColor: cssVar('--accent-line') }, { borderColor: cssVar('--fg') }], { duration: 520, easing: 'ease-out' });
   }
 }
 
@@ -1164,6 +1179,28 @@ function regenPassword(animate = true, short = false) {
 const pwGuy = $('#pw-guy');
 let guyAnims = [];
 let guyAt = -Infinity; // 首次点击不算连点
+let guyPlaying = false; // 当前是否有一轮在播
+let guyTimer = 0; // 本轮结束定时器
+let pendingGuy = null; // 播放中排队的下一轮（只留最新一轮）
+
+function requestGuy(short, dur) {
+  pendingGuy = { short, dur };
+  if (guyPlaying) return; // 不中途打断：等本轮播完再播
+  startGuy();
+}
+function startGuy() {
+  if (!pendingGuy) { guyPlaying = false; return; }
+  const { short, dur } = pendingGuy;
+  pendingGuy = null;
+  guyPlaying = true;
+  playGuy(short, dur);
+  clearTimeout(guyTimer);
+  guyTimer = setTimeout(() => {
+    guyAnims = [];
+    guyPlaying = false;
+    if (pendingGuy) startGuy();
+  }, dur + 30);
+}
 
 // 把 { t, tr, o, fl, e } 列表折算成关键帧；offset 单调递增，挤在一起的关键帧自动丢掉
 function guyFrames(dur, list) {
@@ -1193,76 +1230,63 @@ function playGuy(short = false, dur = 500) {
     if (el) guyAnims.push(el.animate(guyFrames(dur, list), { duration: dur, easing: 'linear' }));
   };
 
-  // 敲击表：左右手交替，间隔带 ±20% 抖动，避免变成节拍器
-  const intro = short ? 30 : 70;
-  const tail = short ? 45 : 120;
-  const span = Math.max(50, dur - intro - tail);
-  const count = Math.max(2, Math.round(span / (short ? 42 : 36)));
+  const intro = short ? 25 : 70;
+  const tail = short ? 40 : 110;
+  const span = Math.max(30, dur - intro - tail);
+  const count = short ? 2 : Math.max(3, Math.round(span / 85));
   const gap = span / count;
+
+  // 9 个键位每轮洗牌，按序抽着敲：左右手按键位所在半区走（中线键按敲击序左右交替）
+  const keyEls = [...pwGuy.querySelectorAll('.guy-keys rect')];
+  const keyCX = keyEls.map((el) => +el.getAttribute('x') + (+el.getAttribute('width')) / 2);
+  const order = keyEls.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
   const taps = [];
   for (let i = 0; i < count; i++) {
-    taps.push({ t: intro + i * gap + (i ? (Math.random() - .5) * gap * .4 : 0), side: i % 2 });
+    const ki = order[i % order.length];
+    const side = keyCX[ki] < 16 ? 0 : keyCX[ki] > 16 ? 1 : i % 2;
+    taps.push({ t: intro + i * gap + (i ? (Math.random() - .5) * gap * .3 : 0), side, key: ki });
   }
   const bySide = (side) => taps.filter((tp) => tp.side === side);
 
-  // 手臂：待命的尖括号淡出、敲键的圆括号淡入，指尖同时落到键上；收尾换回尖括号
-  const armShape = (sel) => {
-    const g = one(sel);
-    if (!g) return;
-    run(g.querySelector('.arm-rest'), [
-      { t: 0, o: 1, e: 'ease-in' }, { t: intro, o: 0 },
-      { t: dur - tail, o: 0, e: 'ease-out' }, { t: dur, o: 1 },
-    ]);
-    run(g.querySelector('.arm-type'), [
-      { t: 0, o: 0, e: 'ease-in' }, { t: intro + 40, o: 1 },
-      { t: dur - tail, o: 1, e: 'ease-out' }, { t: dur, o: 0 },
-    ]);
-  };
-  armShape('.guy-arm-l');
-  armShape('.guy-arm-r');
-
-  // 键帽：和手同一时刻下压，抬起后亮一下（filter 提亮，跟主题色无关）
-  const keyTrack = (side) => {
-    const list = [{ t: 0, tr: 'none', o: KEY_O }];
+  // 手臂：只有圆括号一种形；每只手只在自己的敲击点上向键面压一下再落回
+  const armTrack = (side) => {
+    const list = [{ t: 0, tr: 'none' }];
     bySide(side).forEach((tp) => {
-      list.push({ t: tp.t - 16, tr: 'none', o: KEY_O, e: 'ease-in' });
-      list.push({ t: tp.t + 2, tr: 'translateY(1.2px)', o: KEY_O, e: 'linear' });
-      list.push({ t: tp.t + 36, tr: 'translateY(1.2px)', o: KEY_O, e: 'ease-out' });
-      list.push({ t: tp.t + 62, tr: 'none', o: 1, e: 'ease-out' });
-      list.push({ t: tp.t + 120, tr: 'none', o: .85, e: 'ease-out' });
-      list.push({ t: tp.t + 190, tr: 'none', o: KEY_O });
+      list.push({ t: tp.t - 22, tr: 'none', e: 'ease-out' });
+      list.push({ t: tp.t, tr: 'translateY(-1px)', e: 'ease-in-out' });
+      list.push({ t: tp.t + 28, tr: 'none' });
     });
-    list.push({ t: dur, tr: 'none', o: KEY_O });
+    list.push({ t: dur, tr: 'none' });
     return list;
   };
-  run(one('.guy-key'), keyTrack(0));
-  run(one('.guy-key-r'), keyTrack(1));
+  run(one('.guy-arm-l'), armTrack(0));
+  run(one('.guy-arm-r'), armTrack(1));
 
-  // 其余小键各自随机按下：每根键在自己的时间格子里敲，不会互相撞帧
-  const spare = pwGuy ? [...pwGuy.querySelectorAll('.guy-key-x')] : [];
-  const beats = short ? 1 : Math.max(2, Math.round(span / 220));
-  const slot = span / beats;
-  spare.forEach((el, i) => {
+  // 键帽：落到自己的键才下沉 0.45 单位，其余键不动
+  keyEls.forEach((el, ki) => {
     const list = [{ t: 0, tr: 'none', o: KEY_O }];
-    let prev = 0;
-    for (let j = 0; j < beats; j++) {
-      const at = Math.min(dur - tail, Math.max(prev + 24, intro + j * slot + i * slot * .3 + (Math.random() - .5) * slot * .7));
-      prev = at;
-      list.push({ t: at, tr: 'none', o: KEY_O, e: 'ease-in' });
-      list.push({ t: at + 16, tr: 'translateY(1.2px)', o: KEY_O, e: 'linear' });
-      list.push({ t: at + 44, tr: 'none', o: 1, e: 'ease-out' });
-      list.push({ t: at + 110, tr: 'none', o: KEY_O });
-    }
+    taps.filter((tp) => tp.key === ki).forEach((tp) => {
+      list.push({ t: tp.t - 4, tr: 'none', o: KEY_O, e: 'ease-in' });
+      list.push({ t: tp.t + 2, tr: 'translateY(.45px)', o: 1, e: 'linear' });
+      list.push({ t: tp.t + 24, tr: 'none', o: .85, e: 'ease-out' });
+      list.push({ t: tp.t + 60, tr: 'none', o: KEY_O });
+    });
+    list.push({ t: dur, tr: 'none', o: KEY_O });
     run(el, list);
   });
 
-  // 身体不动，只有头和手跟着敲键动：头晚 30ms 低一下，收尾挺回来
-  run(one('.guy-head'), [
-    { t: 0, tr: 'none', e: 'ease-in-out' },
-    { t: intro + 30, tr: 'translateY(.8px) rotate(-.8deg)' },
-    { t: dur - tail, tr: 'translateY(.8px) rotate(-.8deg)', e: 'ease-out' },
-    { t: dur, tr: 'none' },
-  ]);
+  // 头逐下点头（晚一拍、左右交替微倾），敲完挺回来
+  const headList = [{ t: 0, tr: 'none', e: 'ease-in-out' }];
+  taps.forEach((tp) => {
+    headList.push({ t: tp.t + 9, tr: 'translateY(.7px) ' + (tp.side ? 'rotate(.7deg)' : 'rotate(-.8deg)'), e: 'ease-out' });
+    headList.push({ t: tp.t + 30, tr: 'none' });
+  });
+  headList.push({ t: dur, tr: 'none' });
+  run(one('.guy-head'), headList);
 
   // 连点才出汗：两滴先后落下
   if (rapid) {

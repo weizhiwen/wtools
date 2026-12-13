@@ -96,6 +96,7 @@
       <div class="pw-stage">
         <div class="pw-monitor">
           <div class="card pw-card" id="pw-out"></div>
+          <i class="pw-stand" aria-hidden="true"></i>
         </div>
         <!-- 打字员：显示器下方、背对镜头敲键的装饰线稿，敲键动画由 app.js 用 WAAPI 驱动 -->
         <div class="pw-guy" id="pw-guy" aria-hidden="true">
@@ -104,39 +105,27 @@
             <!-- 背对镜头朝屏幕：屏幕最远、键盘在中间、头最近，胳膊从肩后伸到键盘下沿 -->
             <g class="guy-deck">
               <rect class="guy-deck-bg" x="4.0" y="1.4" width="24.0" height="7.4" rx="2.2"/>
-              <!-- 上排是手按的两个长键，下排四段等长，看起来像真键盘 -->
+              <!-- 9 个键位：上排 5、下排 4，动画按洗牌顺序随机抽着敲 -->
               <g class="guy-keys">
-                <rect class="guy-key" x="5.6" y="3.0" width="2.8" height="1.8" rx=".65"/>
-                <rect class="guy-key" x="9.7" y="3.0" width="2.8" height="1.8" rx=".65"/>
-                <rect class="guy-key-x" x="13.8" y="3.0" width="4.4" height="1.8" rx=".65"/>
-                <rect class="guy-key guy-key-r" x="19.5" y="3.0" width="2.8" height="1.8" rx=".65"/>
-                <rect class="guy-key" x="23.6" y="3.0" width="2.8" height="1.8" rx=".65"/>
-                <rect class="guy-key-x" x="5.6" y="5.6" width="4.6" height="1.8" rx=".65"/>
-                <rect class="guy-key-x" x="11.0" y="5.6" width="4.6" height="1.8" rx=".65"/>
-                <rect class="guy-key-x" x="16.4" y="5.6" width="4.6" height="1.8" rx=".65"/>
-                <rect class="guy-key-x" x="21.8" y="5.6" width="4.6" height="1.8" rx=".65"/>
+                <rect x="5.6" y="3.0" width="2.8" height="1.8" rx=".65"/>
+                <rect x="9.7" y="3.0" width="2.8" height="1.8" rx=".65"/>
+                <rect x="13.8" y="3.0" width="4.4" height="1.8" rx=".65"/>
+                <rect x="19.5" y="3.0" width="2.8" height="1.8" rx=".65"/>
+                <rect x="23.6" y="3.0" width="2.8" height="1.8" rx=".65"/>
+                <rect x="5.6" y="5.6" width="4.6" height="1.8" rx=".65"/>
+                <rect x="11.0" y="5.6" width="4.6" height="1.8" rx=".65"/>
+                <rect x="16.4" y="5.6" width="4.6" height="1.8" rx=".65"/>
+                <rect x="21.8" y="5.6" width="4.6" height="1.8" rx=".65"/>
               </g>
             </g>
-            <!-- 一只手两种形态叠着画，靠 opacity 交叉淡入换形：待命是尖括号，敲键变圆括号、指尖落到键上 -->
+            <!-- 手臂只有圆括号一种形，靠 transform 逐下压，不做双形淡入（换形中途双线同框留重影） -->
             <g class="guy-arm guy-arm-l">
-              <g class="arm-rest">
-                <path d="M13.2 19.2L7.4 14.8L9.9 9.9"/>
-                <circle cx="9.9" cy="10.0" r="1.15"/>
-              </g>
-              <g class="arm-type">
-                <path d="M13.2 19.2C10.4 18.7 7.2 17.2 6.6 14.4C6.2 11.9 8.1 10.0 9.9 8.6"/>
-                <circle cx="9.9" cy="8.5" r="1.15"/>
-              </g>
+              <path d="M13.2 19.2C10.4 18.7 7.2 17.2 6.6 14.4C6.2 11.9 8.1 10.0 9.9 8.6"/>
+              <circle cx="9.9" cy="8.5" r="1.15"/>
             </g>
             <g class="guy-arm guy-arm-r">
-              <g class="arm-rest">
-                <path d="M18.8 19.2L24.6 14.8L22.1 9.9"/>
-                <circle cx="22.1" cy="10.0" r="1.15"/>
-              </g>
-              <g class="arm-type">
-                <path d="M18.8 19.2C21.6 18.7 24.8 17.2 25.4 14.4C25.8 11.9 23.9 10.0 22.1 8.6"/>
-                <circle cx="22.1" cy="8.5" r="1.15"/>
-              </g>
+              <path d="M18.8 19.2C21.6 18.7 24.8 17.2 25.4 14.4C25.8 11.9 23.9 10.0 22.1 8.6"/>
+              <circle cx="22.1" cy="8.5" r="1.15"/>
             </g>
             <g class="guy-body">
               <!-- 肩背只画外轮廓，顶边两端停在头后面（路径不闭合，填充自动收口），头压住肩线 -->
@@ -144,8 +133,6 @@
             </g>
             <g class="guy-head">
               <path class="guy-skull" d="M16.00 9.00A4.72 4.72 0 0 1 20.50 11.60A4.72 4.72 0 0 1 20.50 16.80A4.72 4.72 0 0 1 16.00 19.40A4.72 4.72 0 0 1 11.50 16.80A4.72 4.72 0 0 1 11.50 11.60A4.72 4.72 0 0 1 16.00 9.00Z"/>
-              <!-- 背对我们，所以没有脸：后脑勺右上一撮翘起的头发 -->
-              <path class="guy-hair" d="M19.4 10.8c.3-.9 1-1.3 1.7-1.2"/>
             </g>
             <g class="guy-sweat">
               <path d="M24.3 9.0c1 1.4 1.3 2.3.6 2.9-.6.5-1.5.2-1.8-.6-.3-.8.3-1.5 1.2-2.3z"/>
