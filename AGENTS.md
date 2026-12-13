@@ -19,7 +19,7 @@
 改完 Web 层至少跑这两项再报告：
 
 1. `node --check Resources/ui/app.js` 通过。
-2. 用无头浏览器把七个页面（含设置）各截一张图，自己看图确认无溢出、无重叠、信息文字对比度达标。窗口可缩放，880×544 和最小 520×400 两种尺寸都要看。
+2. 用 ego-lite 浏览器（`ego-browser` skill，启动前先读 `/Users/shixin/.agents/skills/ego-browser/SKILL.md`）把对应页面（含设置）各截一张图，自己用 `read` 看图确认无溢出、无重叠、信息文字对比度达标。窗口可缩放，880×544 和最小 520×400 两种尺寸都要看，截图存 `/tmp/wtools-shots/`。
 
 ## 目录
 

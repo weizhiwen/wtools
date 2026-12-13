@@ -42,6 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
         loadUI()
 
+        // 设置页要列系统字体，趁启动空档先算好，首次打开设置不再等
+        WebBridge.loadFonts { _, _ in }
+
         hotKey = HotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey)) { [weak self] in
             self?.toggle()
         }

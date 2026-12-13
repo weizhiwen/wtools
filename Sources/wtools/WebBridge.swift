@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import ServiceManagement
 import WebKit
 
@@ -102,6 +103,8 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKUIDelegate {
             onToggle?()
         case "setTheme":
             onTheme?(body["mode"] as? String ?? "system")
+        case "fonts":
+            Self.loadFonts { [weak self] ui, mono in self?.emit(.fonts(ui: ui, mono: mono)) }
         case "autostartStatus":
             emit(.autostart(on: Self.isAutostartOn(), error: nil))
         case "setAutostart":
@@ -115,6 +118,28 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKUIDelegate {
             }
         default:
             break
+        }
+    }
+
+    /// 系统字体族：[族名, 本地化名]。等宽只留固定字宽的（CTFont 的 mono 标记与
+    /// NSFont.isFixedPitch 结果一致）。800 个族实测冷启 250ms，因此走后台算、进程内只算一次。
+    private static let systemFonts: (ui: [[String]], mono: [[String]]) = {
+        let fams = ((CTFontManagerCopyAvailableFontFamilyNames() as? [String]) ?? []).sorted()
+        let ui = fams.map { fam -> [String] in
+            let font = CTFontCreateWithName(fam as CFString, 12, nil)
+            let local = (CTFontCopyLocalizedName(font, kCTFontFamilyNameKey, nil) as String?) ?? fam
+            return [fam, local]
+        }
+        let mono = ui.filter { CTFontGetSymbolicTraits(CTFontCreateWithName($0[0] as CFString, 12, nil))
+            .contains(.traitMonoSpace) }
+        return (ui, mono)
+    }()
+
+    /// 字体表在后台线程算，算完回主线程交货：首次进设置页不再卡主线程。
+    static func loadFonts(_ done: @escaping ([[String]], [[String]]) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fonts = systemFonts
+            DispatchQueue.main.async { done(fonts.ui, fonts.mono) }
         }
     }
 
@@ -141,6 +166,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKUIDelegate {
         case key(saved: Bool)
         case ocr(String)
         case autostart(on: Bool, error: String?)
+        case fonts(ui: [[String]], mono: [[String]])
 
         var json: String? {
             let dict: [String: Any]
@@ -152,6 +178,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKUIDelegate {
             case .autostart(let on, let error):
                 dict = ["e": "autostart", "on": on, "error": error ?? ""]
             case .ocr(let text): dict = ["e": "ocr", "t": text]
+            case .fonts(let ui, let mono): dict = ["e": "fonts", "ui": ui, "mono": mono]
             }
             guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
             return String(data: data, encoding: .utf8)

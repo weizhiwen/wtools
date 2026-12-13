@@ -13,14 +13,14 @@ const $ = (s) => document.querySelector(s);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE_OUT = 'cubic-bezier(.16,1,.3,1)';
 const EASE_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
-// 对勾图标（不用 innerHTML，避免把字符串当标记解析）
+// 对勾图标（Phosphor check·bold，不用 innerHTML，避免把字符串当标记解析）
 function tickSvg() {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
-  const attrs = { viewBox: '0 0 12 12', width: '11', height: '11', 'aria-hidden': 'true' };
+  const attrs = { viewBox: '0 0 256 256', width: '11', height: '11', fill: 'currentColor', 'aria-hidden': 'true' };
   Object.keys(attrs).forEach((k) => svg.setAttribute(k, attrs[k]));
   const p = document.createElementNS(NS, 'path');
-  const d = { d: 'M2.5 6.6l2.3 2.3 4.7-5.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  const d = { d: 'M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z' };
   Object.keys(d).forEach((k) => p.setAttribute(k, d[k]));
   svg.append(p);
   return svg;
@@ -55,7 +55,8 @@ function copyFeedback(btn, note = '已复制') {
   }
   if (!REDUCED) {
     const p = btn.querySelector('path');
-    if (p) p.animate([{ strokeDasharray: 12, strokeDashoffset: 12 }, { strokeDasharray: 12, strokeDashoffset: 0 }], { duration: 220, easing: EASE_OUT });
+    // 填充路径没有描边可以生长，改成淡入（弹跳由下面的 btn 动画负责）
+    if (p) p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE_OUT });
     btn.animate([{ transform: 'scale(.9)' }, { transform: 'scale(1)' }], { duration: 280, easing: EASE_SPRING });
   }
   setTimeout(() => {
@@ -130,6 +131,13 @@ function selectPane(name) {
   if (changed && current === 'calc') stopCalcMotion();
   current = name;
   tabs.forEach((t) => t.classList.toggle('active', t.dataset.pane === name));
+  // 侧边栏折叠后只剩内容区，把当前页名挂到顶栏（只取 label，不带 kbd 快捷键）
+  const curPage = $('#cur-page');
+  if (curPage) {
+    const tab = tabs.find((t) => t.dataset.pane === name);
+    const label = tab && tab.querySelector('span');
+    curPage.textContent = label ? label.textContent : '';
+  }
   if (prev && prev !== next) {
     prev.classList.remove('active');
     prev.classList.add('leaving');
@@ -147,7 +155,11 @@ function selectPane(name) {
   // 切到文字识别页时，隐藏期间量不到尺寸，补一次铺图
   if (name === 'ocr') ocrRefit();
   if (changed && (name === 'ocr' || prev === ocrPane)) syncOcrScan();
-  if (name === 'settings') { send('keyStatus'); send('autostartStatus'); }
+  if (name === 'settings') {
+    send('keyStatus');
+    send('autostartStatus');
+    if (!fontFams.ui.length) send('fonts');
+  }
 }
 
 function focusCurrent() {
@@ -200,8 +212,235 @@ function applyTheme(mode, save = true) {
 themeSeg.addEventListener('click', (e) => {
   const b = e.target.closest('.seg-btn');
   if (b) applyTheme(b.dataset.theme);
+  syncResets();
 });
 applyTheme(localStorage.getItem(THEME_KEY), false);
+
+// 主题色：五个预设覆盖 accent 五件套，空值交回原生注入的系统强调色
+const accentSeg = $('#accent-seg');
+const accentName = $('#accent-name');
+const ACCENT_KEY = 'ui.accent';
+const ACCENT_NAMES = { system: '跟随系统', indigo: '靛蓝', teal: '青碧', amber: '琥珀', rose: '玫红', moss: '松绿' };
+function applyAccent(id, save = true) {
+  const v = ACCENT_NAMES[id] ? id : 'system';
+  if (save) localStorage.setItem(ACCENT_KEY, v === 'system' ? '' : v);
+  if (v === 'system') delete document.documentElement.dataset.accent;
+  else document.documentElement.dataset.accent = v;
+  accentName.textContent = ACCENT_NAMES[v];
+  for (const b of accentSeg.querySelectorAll('.acc')) {
+    const on = b.dataset.acc === v;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+}
+accentSeg.addEventListener('click', (e) => {
+  const b = e.target.closest('.acc');
+  if (b) applyAccent(b.dataset.acc);
+  syncResets();
+});
+applyAccent(localStorage.getItem(ACCENT_KEY), false);
+
+// 字号：六档令牌按正文 px 等比缩放；档位或滑块即改即生效，存本地
+const fsSeg = $('#fs-seg');
+const fsRange = $('#fs-px');
+const fsVal = $('#fs-pxv');
+const FS_KEY = 'ui.fs';
+const FS_MIN = 11;
+const FS_MAX = 18;
+const FS_DEF = 13; // 正文档，其余五档和侧栏宽都按它等比换算
+const FS_TOKENS = ['hint', 'ui', 'body', 'read', 'pw', 'result'];
+// 基准值只在启动时从 CSS 读一次，避免 JS 里再抄一份字号表
+const fsBase = {};
+for (const t of FS_TOKENS) {
+  fsBase[t] = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs-' + t)) || 0;
+}
+function applyFs(px, save = true) {
+  const n = Math.min(FS_MAX, Math.max(FS_MIN, parseInt(px, 10) || FS_DEF));
+  if (save) localStorage.setItem(FS_KEY, String(n));
+  const root = document.documentElement.style;
+  // 标准档交还给 CSS，其余档换成整数 px，避开小数像素的模糊字
+  root.setProperty('--fs-scale', n / FS_DEF);
+  for (const t of FS_TOKENS) {
+    if (n === FS_DEF) root.removeProperty('--fs-' + t);
+    else root.setProperty('--fs-' + t, Math.round(fsBase[t] * n / FS_DEF) + 'px');
+  }
+  fsRange.value = n;
+  fsVal.textContent = n + 'px';
+  for (const b of fsSeg.querySelectorAll('.seg-btn')) {
+    const on = +b.dataset.fs === n;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  // 侧栏变宽，tab 位置和尺寸都变了，指示器立即重算，不滑动
+  moveInd(false);
+}
+fsSeg.addEventListener('click', (e) => {
+  const b = e.target.closest('.seg-btn');
+  if (b) applyFs(b.dataset.fs);
+  syncResets();
+});
+fsRange.addEventListener('input', () => {
+  applyFs(fsRange.value);
+  syncResets();
+});
+applyFs(localStorage.getItem(FS_KEY), false);
+
+// 字体：界面与等宽各选一个，系统字体族由原生推过来；即改即生效，存本地
+const FONT_KEY = 'ui.font';
+const FONT_STEP = 80; // 列表先渲染 80 行，滚到底再追加，避免一次实例化几百个字体卡住主线程
+const fontState = { ui: '', mono: '' };
+const fontFams = { ui: [], mono: [] };
+const fontMore = { ui: [], mono: [] };
+const FONT_FALLBACK = {
+  ui: '-apple-system, "SF Pro Text", system-ui, sans-serif',
+  mono: 'ui-monospace, "SF Mono", "Menlo", monospace',
+};
+
+function loadFont() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FONT_KEY) || '{}');
+    fontState.ui = typeof saved.ui === 'string' ? saved.ui : '';
+    fontState.mono = typeof saved.mono === 'string' ? saved.mono : '';
+  } catch {
+    // 存坏了就回默认
+  }
+}
+
+// 覆盖 :root 里的 --ui / --mono 令牌；空值即回到系统默认
+function applyFont() {
+  const root = document.documentElement.style;
+  for (const k of ['ui', 'mono']) {
+    const fam = fontState[k];
+    if (fam) root.setProperty('--' + k, `${JSON.stringify(fam)}, ${FONT_FALLBACK[k]}`);
+    else root.removeProperty('--' + k);
+    const q = $(`#font-${k}-q`);
+    if (document.activeElement !== q) q.value = fam;
+    const cur = $(`#font-${k}-cur`);
+    if (cur) cur.textContent = fam || '默认（系统）';
+    for (const b of $(`#font-${k}-list`).children) {
+      const on = b.dataset.font === fam;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+}
+
+function fontRow(kind, fam, local) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'font-row';
+  b.setAttribute('role', 'option');
+  b.dataset.font = fam;
+  // 每行用该字体本身预览，看得见效果再选
+  if (fam) b.style.fontFamily = `${JSON.stringify(fam)}, ${FONT_FALLBACK[kind]}`;
+  const name = document.createElement('span');
+  name.textContent = fam || '默认（系统）';
+  b.append(name);
+  if (local && local !== fam) {
+    const l = document.createElement('span');
+    l.className = 'font-local';
+    l.textContent = local;
+    b.append(l);
+  }
+  return b;
+}
+
+function renderFonts(kind) {
+  const list = $(`#font-${kind}-list`);
+  const qEl = $(`#font-${kind}-q`);
+  // 聚焦后还没输入时按全量渲染：输入框里挂着已选字体名，不能把它当过滤词
+  const q = qEl.dataset.fresh === '1' ? '' : qEl.value.trim().toLowerCase();
+  const hit = fontFams[kind].filter(([fam, local]) =>
+    !q || fam.toLowerCase().includes(q) || (local || '').toLowerCase().includes(q));
+  fontMore[kind] = hit.slice(FONT_STEP);
+  list.textContent = '';
+  list.append(fontRow(kind, '', ''));
+  for (const [fam, local] of hit.slice(0, FONT_STEP)) list.append(fontRow(kind, fam, local));
+  applyFont();
+  // 选中项在首屏内就把它放到中间；靠后的要滚到或搜出来
+  const on = list.querySelector('.on');
+  if (on && !q) list.scrollTop = Math.max(0, on.offsetTop - list.clientHeight / 2);
+}
+
+for (const k of ['ui', 'mono']) {
+  const q = $(`#font-${k}-q`);
+  const list = $(`#font-${k}-list`);
+  const group = q.closest('.group');
+  // 选中一行：写状态、存本地、应用；字体名回填并选中，下次输入直接把它换掉
+  const pick = (fam) => {
+    fontState[k] = fam;
+    applyFont();
+    localStorage.setItem(FONT_KEY, JSON.stringify(fontState));
+    syncResets();
+    q.value = fam;
+    q.select();
+    q.dataset.fresh = '1';
+  };
+  // 聚焦才展开列表：两个常驻列表会把设置页撑到要滚动
+  q.addEventListener('focus', () => {
+    // 保留已选字体名可见，列表仍按全量渲染，第一次输入整体替换它
+    q.dataset.fresh = '1';
+    q.select();
+    group.classList.add('open');
+    renderFonts(k);
+  });
+  // 焦点还在组内（Tab 进列表行）时不要收起，否则焦点会掉到 body
+  const unwrap = (e) => {
+    if (e.relatedTarget && group.contains(e.relatedTarget)) return;
+    group.classList.remove('open');
+    applyFont();
+  };
+  q.addEventListener('blur', unwrap);
+  group.addEventListener('focusout', unwrap);
+  q.addEventListener('input', () => {
+    q.dataset.fresh = '';
+    renderFonts(k);
+  });
+  // 键盘选择：方向键移动高亮行（on），Enter 选中，Esc 收起并留在输入框
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      group.classList.remove('open');
+      return;
+    }
+    const arrows = e.key === 'ArrowDown' || e.key === 'ArrowUp';
+    if (!arrows && e.key !== 'Enter') return;
+    if (!group.classList.contains('open')) {
+      if (e.key === 'Enter') return; // 收起时回车不抢活
+      q.dataset.fresh = '1';
+      group.classList.add('open');
+      renderFonts(k);
+    }
+    const rows = [...list.children];
+    if (!rows.length) return;
+    e.preventDefault();
+    if (e.key === 'Enter') {
+      const on = list.querySelector('.on');
+      if (on) pick(on.dataset.font);
+      return;
+    }
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    let at = rows.findIndex((r) => r.classList.contains('on'));
+    if (at < 0) at = step > 0 ? -1 : rows.length;
+    const next = rows[Math.min(rows.length - 1, Math.max(0, at + step))];
+    for (const r of rows) r.classList.toggle('on', r === next);
+    next.scrollIntoView({ block: 'nearest' });
+  });
+  // 点行不抢焦点，列表保持展开，方便连着试几个字体
+  list.addEventListener('mousedown', (e) => e.preventDefault());
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('.font-row');
+    if (!b) return;
+    pick(b.dataset.font);
+  });
+  list.addEventListener('scroll', () => {
+    if (list.scrollTop + list.clientHeight < list.scrollHeight - 40) return;
+    for (const [fam, local] of fontMore[k].splice(0, FONT_STEP)) list.append(fontRow(k, fam, local));
+  });
+  renderFonts(k);
+}
+loadFont();
+applyFont();
 
 // 开机自启：登录项状态由原生回推，这里只按回推结果勾选；用户点了才发 setAutostart
 const autostartEl = $('#autostart');
@@ -210,6 +449,7 @@ function applyAutostart(on, err) {
   autostartEl.checked = !!on;
   autostartHint.textContent = err ? err : '以上几项都是即改即生效，不需要保存';
   autostartHint.classList.toggle('warn', !!err);
+  syncResets();
 }
 autostartEl.addEventListener('change', () => {
   autostartHint.textContent = '正在设置…';
@@ -223,6 +463,20 @@ const trBase = $('#tr-base');
 const trModel = $('#tr-model');
 const trKey = $('#tr-key');
 const trState = $('#tr-keystate');
+
+// 错误块独立于译文区：出错时清空译文、错误常驻，直到重试或清空输入
+const trErr = $('#tr-err');
+const trErrT = $('#tr-err-t');
+const trErrGo = $('#tr-err-go');
+function showTrErr(msg) {
+  if (!trErr || !trErrT) return flash(msg, true); // 元素缺失时退化成 toast
+  trErrT.textContent = msg;
+  trErr.hidden = false;
+}
+function hideTrErr() {
+  if (trErr) trErr.hidden = true;
+}
+if (trErrGo) trErrGo.addEventListener('click', () => selectPane('settings'));
 
 const TR_DEFAULTS = { baseURL: 'https://api.deepseek.com/v1', model: 'deepseek-chat' };
 const trDir = $('#tr-dir');
@@ -257,11 +511,15 @@ function loadTrSettings() {
   }
 }
 
-function saveTrSettings() {
+function persistTr() {
   localStorage.setItem('tr.settings', JSON.stringify({
     baseURL: trBase.value.trim() || TR_DEFAULTS.baseURL,
     model: trModel.value.trim() || TR_DEFAULTS.model,
   }));
+}
+
+function saveTrSettings() {
+  persistTr();
   if (trKey.value.trim()) {
     send('saveKey', { key: trKey.value.trim() });
     trKey.value = '';
@@ -269,17 +527,32 @@ function saveTrSettings() {
   flash('设置已保存');
 }
 
+// 空态按钮不该亮着可点：输入、粘贴、渲染、清空、识别完成都回到这里统一刷新
+function syncEmptyBtns() {
+  const go = $('#tr-go');
+  if (go) go.disabled = trBusy || !trIn.value.trim();
+  // 非法 JSON 时「复制」仍要能复制输入框原文，只有输入框也为空才禁用
+  const jsCopy = $('#js-copy');
+  if (jsCopy) jsCopy.disabled = doc === null && !jsIn.value.trim();
+  const jsSort = $('#js-sort');
+  if (jsSort) jsSort.disabled = doc === null;
+  const ocrCopy = $('#ocr-copy');
+  if (ocrCopy) ocrCopy.disabled = !ocrOut.value.trim();
+  const pwCopy = $('#pw-copy');
+  if (pwCopy) pwCopy.disabled = !pwValue;
+}
+
 function setTrBusy(on) {
   trBusy = on;
   trOut.classList.toggle('busy', on);
-  const go = $('#tr-go');
-  if (go) go.disabled = on;
+  syncEmptyBtns();
 }
 
 function translate() {
   const text = trIn.value.trim();
   if (!text) return flash('先输入原文', true);
   if (trBusy) return;
+  hideTrErr();
   trFlight?.cancel();
   trDeliver = current === 'translate' && !document.hidden;
   trArrival.textContent = trTo === 'en' ? 'A' : '文';
@@ -355,8 +628,9 @@ $('#tr-go').addEventListener('click', translate);
 trIn.addEventListener('input', () => {
   trDeliver = false;
   trFlight?.cancel();
-  if (!trIn.value.trim()) trManual = false;
+  if (!trIn.value.trim()) { trManual = false; hideTrErr(); }
   if (!trManual) updateDir(detectTo(trIn.value));
+  syncEmptyBtns();
 });
 
 // 输入框随内容长高（上限见 CSS max-height）
@@ -377,6 +651,8 @@ $('#tr-eye').addEventListener('click', () => {
 });
 
 $('#tr-save').addEventListener('click', saveTrSettings);
+// 手输偏离默认时及时亮出「恢复默认」，改回默认后自动收起
+for (const el of [trBase, trModel]) el.addEventListener('input', syncResets);
 
 trIn.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -473,9 +749,21 @@ function leafSpan(v) {
   return span('jz', String(v));
 }
 
+// 浏览器原文（"Unexpected token x in JSON at position 5" 之类）读者看不懂：
+// 抽出位置说人话，原始信息整条留在 title 里备查
+function jsonErrText(raw) {
+  const pos = raw.match(/at position (\d+)/);
+  if (pos) return `JSON 有语法错误：第 ${Number(pos[1]) + 1} 个字符处`;
+  const line = raw.match(/at line (\d+) column (\d+)/);
+  if (line) return `JSON 有语法错误：第 ${line[1]} 行第 ${line[2]} 列`;
+  return 'JSON 有语法错误';
+}
+
 function setErr(msg) {
-  jsErr.textContent = msg || '';
+  jsErr.textContent = msg ? jsonErrText(msg) : '';
+  jsErr.title = msg || '';
   jsErr.classList.toggle('warn', !!msg);
+  syncEmptyBtns();
 }
 
 function render() {
@@ -485,6 +773,7 @@ function render() {
   jsRootKids = null;
   jsOut.innerHTML = '';
   jsPane.classList.toggle('is-empty', doc === null && !jsIn.value.trim());
+  syncEmptyBtns();
   if (doc === null) {
     jsIn.hidden = false;
     jsOut.hidden = true;
@@ -699,7 +988,7 @@ function commitEntry() {
     setDoc(JSON.parse(raw));
     jsIn.value = '';
   } catch (e) {
-    setErr(e.message.replace(/ in JSON at .*$/, ''));
+    setErr(e.message);
     playJsonError();
   }
 }
@@ -707,6 +996,7 @@ function commitEntry() {
 jsIn.addEventListener('input', () => {
   stopJsonMotion();
   jsPane.classList.toggle('is-empty', doc === null && !jsIn.value.trim());
+  syncEmptyBtns();
 });
 jsIn.addEventListener('paste', () => setTimeout(commitEntry, 0));
 jsIn.addEventListener('keydown', (e) => {
@@ -832,11 +1122,27 @@ function scrambleText(el, target, dur = 380) {
   })(t0);
 }
 
+// 新密码自动进剪贴板；拖滑块 / 连点选项会连发多次生成，去抖后只写最后一版
+let pwCopyTimer = null;
+function autoCopyPassword() {
+  clearTimeout(pwCopyTimer);
+  pwCopyTimer = setTimeout(() => {
+    if (!pwValue) return; // 一个字符集都没勾时不复制空串
+    copySilent(pwValue);
+    flash('密码已复制');
+  }, 200);
+}
+
+// 只负责算密码和动画；要自动复制的地方自己跟在后面调 autoCopyPassword()
 function regenPassword(animate = true, short = false) {
   const o = pwOptions();
   $('#pw-lenv').textContent = o.length;
   const pw = makePassword(o);
   pwValue = pw;
+  // 字符集一个都不勾时生成空串：别留一张空卡片还亮着「复制」
+  const pwEmpty = $('#pw-empty');
+  if (pwEmpty) pwEmpty.hidden = !!pw;
+  syncEmptyBtns();
   if (animate) {
     // 完整版时长跟着长度走：6 位 500ms、20 位 600ms、64 位 1200ms，约每帧出一个字
     const dur = Math.min(1200, Math.max(500, pw.length * 30));
@@ -882,7 +1188,7 @@ function playGuy(short = false, dur = 500) {
   const rapid = now - guyAt < 700; // 短时间连点：多两滴汗，不加时长
   guyAt = now;
   const one = (sel) => pwGuy.querySelector(sel);
-  const KEY_O = .7; // 与 CSS 里 .guy-deck path 的底色一致，动画从这档推到 1
+  const KEY_O = .7; // 与 CSS 里 .guy-keys rect 的底色一致，动画从这档推到 1
   const run = (el, list) => {
     if (el) guyAnims.push(el.animate(guyFrames(dur, list), { duration: dur, easing: 'linear' }));
   };
@@ -899,24 +1205,21 @@ function playGuy(short = false, dur = 500) {
   }
   const bySide = (side) => taps.filter((tp) => tp.side === side);
 
-  // 手臂：绕肩关节拉伸（不是平移），肩永远连着身体，手才够得着键
-  const armTrack = (side, deg) => {
-    const list = [{ t: 0, tr: 'none' }];
-    const mine = bySide(side);
-    mine.forEach((tp, i) => {
-      const ret = !short && side === 1 && i === mine.length - 1;
-      const down = ret ? 'scaleY(1.1) rotate(-9deg)' : `scaleY(1.08) rotate(${deg}deg)`;
-      const hold = ret ? down : `scaleY(1.06) rotate(${deg * .7}deg)`;
-      list.push({ t: tp.t - 20, tr: 'none', e: 'ease-in' });
-      list.push({ t: tp.t, tr: down, e: 'linear' });
-      list.push({ t: tp.t + 18, tr: hold, e: 'ease-out' });
-      list.push({ t: tp.t + 52, tr: 'none' });
-    });
-    list.push({ t: dur, tr: 'none' });
-    return list;
+  // 手臂：待命的尖括号淡出、敲键的圆括号淡入，指尖同时落到键上；收尾换回尖括号
+  const armShape = (sel) => {
+    const g = one(sel);
+    if (!g) return;
+    run(g.querySelector('.arm-rest'), [
+      { t: 0, o: 1, e: 'ease-in' }, { t: intro, o: 0 },
+      { t: dur - tail, o: 0, e: 'ease-out' }, { t: dur, o: 1 },
+    ]);
+    run(g.querySelector('.arm-type'), [
+      { t: 0, o: 0, e: 'ease-in' }, { t: intro + 40, o: 1 },
+      { t: dur - tail, o: 1, e: 'ease-out' }, { t: dur, o: 0 },
+    ]);
   };
-  run(one('.guy-arm-l'), armTrack(0, -5));
-  run(one('.guy-arm-r'), armTrack(1, 5));
+  armShape('.guy-arm-l');
+  armShape('.guy-arm-r');
 
   // 键帽：和手同一时刻下压，抬起后亮一下（filter 提亮，跟主题色无关）
   const keyTrack = (side) => {
@@ -953,13 +1256,7 @@ function playGuy(short = false, dur = 500) {
     run(el, list);
   });
 
-  // 身体前倾、头晚 30ms 跟着低，收尾一起挺回来
-  run(one('.guy-body'), [
-    { t: 0, tr: 'none', e: 'ease-in-out' },
-    { t: intro, tr: 'translateY(1.6px) rotate(-1.2deg)' },
-    { t: dur - tail, tr: 'translateY(1.6px) rotate(-1.2deg)', e: 'ease-out' },
-    { t: dur, tr: 'none' },
-  ]);
+  // 身体不动，只有头和手跟着敲键动：头晚 30ms 低一下，收尾挺回来
   run(one('.guy-head'), [
     { t: 0, tr: 'none', e: 'ease-in-out' },
     { t: intro + 30, tr: 'translateY(.8px) rotate(-.8deg)' },
@@ -981,6 +1278,7 @@ function playGuy(short = false, dur = 500) {
 const pwLen = $('#pw-len');
 const pwDef = $('#pw-def');
 const PW_LEN_KEY = 'pw.len';
+const DEFAULT_PW_LEN = 20;
 
 function fillRange(el) {
   const p = ((el.value - el.min) / (el.max - el.min)) * 100;
@@ -989,7 +1287,7 @@ function fillRange(el) {
 
 // 设置页的默认长度：立即生效并记住，不走「保存」
 function applyDefaultLen(n) {
-  const v = Math.min(+pwLen.max, Math.max(+pwLen.min, +n || 20));
+  const v = Math.min(+pwLen.max, Math.max(+pwLen.min, +n || DEFAULT_PW_LEN));
   pwLen.value = v;
   pwDef.value = v;
   $('#pw-defv').textContent = v;
@@ -1001,20 +1299,22 @@ pwDef.addEventListener('input', () => {
   applyDefaultLen(pwDef.value);
   localStorage.setItem(PW_LEN_KEY, pwLen.value);
   regenPassword(false);
+  syncResets();
 });
 
 pwLen.addEventListener('input', () => {
   fillRange(pwLen);
   regenPassword(true, true);
+  autoCopyPassword();
   if (!REDUCED) {
     $('#pw-lenv').animate([{ transform: 'translateY(-4px)', opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 160, easing: EASE_OUT });
   }
 });
 
 ['#pw-lower', '#pw-upper', '#pw-digits', '#pw-symbols', '#pw-noamb']
-  .forEach((sel) => $(sel).addEventListener('input', () => regenPassword(true, true)));
+  .forEach((sel) => $(sel).addEventListener('input', () => { regenPassword(true, true); autoCopyPassword(); }));
 
-$('#pw-gen').addEventListener('click', () => regenPassword());
+$('#pw-gen').addEventListener('click', () => { regenPassword(); autoCopyPassword(); });
 $('#pw-copy').addEventListener('click', (e) => copyText(pwValue, 30, e.currentTarget, '30s 后清空'));
 
 const FN = {
@@ -1098,6 +1398,7 @@ const calcEq = $('#calc-eq');
 const calcEqLines = [...calcEq.querySelectorAll('i')];
 const calcVal = $('#calc-val');
 const calcHist = $('#calc-hist');
+const calcClear = $('#calc-clear');
 const history = [];
 
 let lastResult = null;
@@ -1165,7 +1466,8 @@ function updateCalc() {
 }
 
 calcOut.addEventListener('click', () => {
-  if (calcOut.classList.contains('empty') || calcOut.classList.contains('error')) return;
+  // 提示态与错误态的文本都不是结果，点了也不能复制
+  if (calcOut.classList.contains('idle') || calcOut.classList.contains('error')) return;
   stopCalcMotion();
   copyText(calcOut.textContent);
 });
@@ -1196,6 +1498,7 @@ function commitCalc() {
 
 function renderHistory(animate = false) {
   calcHist.innerHTML = '';
+  calcClear.hidden = !history.length;
   const rows = [];
   history.forEach((h) => {
     const row = document.createElement('div');
@@ -1235,6 +1538,14 @@ function renderHistory(animate = false) {
   }
 }
 
+calcClear.addEventListener('click', () => {
+  stopCalcMotion();
+  history.length = 0;
+  renderHistory();
+  flash('已清除历史');
+  calcIn.focus();
+});
+
 calcIn.addEventListener('input', updateCalc);
 calcIn.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); commitCalc(); }
@@ -1256,6 +1567,7 @@ let zScale = 1, zTx = 0, zTy = 0, zFit = 1;
 // 有图或已有识别结果时收起投放区
 function syncOcrEmpty() {
   ocrPane.classList.toggle('is-empty', ocrImg.hidden && !ocrOut.value.trim());
+  syncEmptyBtns();
 }
 
 function ocrVisible() {
@@ -1600,6 +1912,10 @@ $('#df-back').addEventListener('click', () => setDiffView(false));
 let dfLastInput = dfA;
 $('#df-swap').addEventListener('click', () => {
   stopDiffMotion();
+  // 内容互换后两栏的 A/B 标签也得跟着换，否则标签和内容对不上
+  const tagA = $('#df-tag-a');
+  const tagB = $('#df-tag-b');
+  if (tagA && tagB) [tagA.textContent, tagB.textContent] = [tagB.textContent, tagA.textContent];
   const inputs = [dfA, dfB];
   const states = [dfB, dfA].map((el) => ({
     value: el.value, placeholder: el.placeholder,
@@ -1655,18 +1971,21 @@ window.nd = {
       setTrBusy(false);
       trOut.textContent = '';
       $('#tr-copy').hidden = true;
-      const span = document.createElement('span');
-      span.className = 'ghost';
-      span.textContent = ev.m || '请求失败';
-      span.style.color = 'var(--warn)';
-      trOut.append(span);
+      showTrErr(ev.m || '请求失败');
     } else if (ev.e === 'ocr') {
       finishOcr(ev.t || '');
+    } else if (ev.e === 'fonts') {
+      fontFams.ui = ev.ui || [];
+      fontFams.mono = ev.mono || [];
+      renderFonts('ui');
+      renderFonts('mono');
     } else if (ev.e === 'autostart') {
       applyAutostart(ev.on, ev.error || '');
     } else if (ev.e === 'key') {
-      trState.textContent = ev.saved ? 'key 已设置' : 'key 未设置';
+      trState.textContent = ev.saved ? '已设置' : '';
+      trState.hidden = !ev.saved;
       trState.classList.toggle('warn', !ev.saved);
+      syncResets();
     }
   },
   onExpand(open) {
@@ -1688,14 +2007,93 @@ window.nd = {
   },
 };
 
+// ── 恢复默认 ────────────────────────────────────────────────────────────
+// 每项设置右侧一个按钮，值等于默认时收起，避免八行同款按钮铺满。
+// 口径：主题 system、字体空（系统默认）、密码长度 20、开机自启关、
+// Base URL / 模型见 TR_DEFAULTS、API Key 空（删掉本机保存的那份）。
+function resetDirty(name) {
+  switch (name) {
+    case 'theme': return (localStorage.getItem(THEME_KEY) || 'system') !== 'system';
+    case 'accent': return !!localStorage.getItem(ACCENT_KEY);
+    case 'font-ui': return !!fontState.ui;
+    case 'font-mono': return !!fontState.mono;
+    case 'fs': return (parseInt(localStorage.getItem(FS_KEY), 10) || FS_DEF) !== FS_DEF;
+    case 'pwlen': return pwDef.value !== String(DEFAULT_PW_LEN);
+    case 'autostart': return autostartEl.checked;
+    case 'tr-base': return !!trBase.value.trim() && trBase.value.trim() !== TR_DEFAULTS.baseURL;
+    case 'tr-model': return !!trModel.value.trim() && trModel.value.trim() !== TR_DEFAULTS.model;
+    // key 状态以原生回推为准：有 key 才给恢复按钮
+    case 'tr-key': return trState.textContent !== '' && !trState.classList.contains('warn');
+    default: return false;
+  }
+}
+
+function syncResets() {
+  for (const b of document.querySelectorAll('.settings .reset')) {
+    b.hidden = !resetDirty(b.dataset.reset);
+  }
+}
+
+function resetSetting(name) {
+  switch (name) {
+    case 'theme':
+      applyTheme('system');
+      break;
+    case 'accent':
+      applyAccent('system');
+      break;
+    case 'font-ui':
+    case 'font-mono': {
+      const k = name.slice(5);
+      fontState[k] = '';
+      applyFont();
+      localStorage.setItem(FONT_KEY, JSON.stringify(fontState));
+      break;
+    }
+    case 'fs':
+      applyFs(FS_DEF);
+      break;
+    case 'pwlen':
+      localStorage.removeItem(PW_LEN_KEY);
+      applyDefaultLen(DEFAULT_PW_LEN);
+      regenPassword(false);
+      break;
+    case 'autostart':
+      autostartHint.textContent = '正在设置…';
+      autostartHint.classList.remove('warn');
+      if (!send('setAutostart', { on: false })) applyAutostart(true, '设置失败，请在系统设置里开启');
+      break;
+    case 'tr-base':
+    case 'tr-model':
+      (name === 'tr-base' ? trBase : trModel).value = name === 'tr-base' ? TR_DEFAULTS.baseURL : TR_DEFAULTS.model;
+      persistTr();
+      flash('已恢复默认');
+      break;
+    case 'tr-key':
+      trKey.value = '';
+      trKey.type = 'password';
+      $('#tr-eye').classList.remove('on');
+      send('saveKey', { key: '' });
+      break;
+  }
+  syncResets();
+}
+
+$('#pane-settings').addEventListener('click', (e) => {
+  const b = e.target.closest('.settings .reset');
+  if (b) resetSetting(b.dataset.reset);
+});
+
 loadTrSettings();
 updateCalc();
 updateDir(detectTo(trIn.value));
 growTr();
 applyDefaultLen(localStorage.getItem(PW_LEN_KEY));
+syncResets();
 regenPassword(false);
 renderHistory();
 syncOcrEmpty();
+syncEmptyBtns();
 // 首帧后再对指示器，等字体和布局稳定
 moveInd(false);
 requestAnimationFrame(() => moveInd(false));

@@ -72,7 +72,12 @@ final class MainWindow: NSWindow {
     /// appearance 一旦改，effectiveAppearance 要过一拍才更新，所以纱和材质分两步设。
     private func applyTheme() {
         appearance = theme.appearance
-        material.appearance = NSAppearance(named: theme == .light ? .vibrantLight : .vibrantDark)
+        // system 必须留 nil 才会跟窗口一起变；写死 vibrantDark 会让浅色系统下的玻璃比显式浅色更暗
+        switch theme {
+        case .system: material.appearance = nil
+        case .light: material.appearance = NSAppearance(named: .vibrantLight)
+        case .dark: material.appearance = NSAppearance(named: .vibrantDark)
+        }
         applyScrim()
         onAppearanceChange?()
     }
