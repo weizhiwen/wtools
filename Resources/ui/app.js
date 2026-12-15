@@ -1257,7 +1257,7 @@ function playGuy(short = false, dur = 500) {
     const list = [{ t: 0, tr: 'none' }];
     bySide(side).forEach((tp) => {
       list.push({ t: tp.t - 22, tr: 'none', e: 'ease-out' });
-      list.push({ t: tp.t, tr: 'translateY(-1px)', e: 'ease-in-out' });
+      list.push({ t: tp.t, tr: 'translateY(-1.8px)', e: 'ease-in-out' });
       list.push({ t: tp.t + 28, tr: 'none' });
     });
     list.push({ t: dur, tr: 'none' });
@@ -1271,7 +1271,7 @@ function playGuy(short = false, dur = 500) {
     const list = [{ t: 0, tr: 'none', o: KEY_O }];
     taps.filter((tp) => tp.key === ki).forEach((tp) => {
       list.push({ t: tp.t - 4, tr: 'none', o: KEY_O, e: 'ease-in' });
-      list.push({ t: tp.t + 2, tr: 'translateY(.45px)', o: 1, e: 'linear' });
+      list.push({ t: tp.t + 2, tr: 'translateY(.7px)', o: 1, e: 'linear' });
       list.push({ t: tp.t + 24, tr: 'none', o: .85, e: 'ease-out' });
       list.push({ t: tp.t + 60, tr: 'none', o: KEY_O });
     });
@@ -1282,7 +1282,7 @@ function playGuy(short = false, dur = 500) {
   // 头逐下点头（晚一拍、左右交替微倾），敲完挺回来
   const headList = [{ t: 0, tr: 'none', e: 'ease-in-out' }];
   taps.forEach((tp) => {
-    headList.push({ t: tp.t + 9, tr: 'translateY(.7px) ' + (tp.side ? 'rotate(.7deg)' : 'rotate(-.8deg)'), e: 'ease-out' });
+    headList.push({ t: tp.t + 9, tr: 'translateY(1.1px) ' + (tp.side ? 'rotate(.7deg)' : 'rotate(-.8deg)'), e: 'ease-out' });
     headList.push({ t: tp.t + 30, tr: 'none' });
   });
   headList.push({ t: dur, tr: 'none' });

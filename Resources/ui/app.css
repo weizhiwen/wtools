@@ -469,20 +469,12 @@ a:focus-visible,
 .settings .key-row #tr-save { flex: 0 0 auto; }
 /* Key 组跟页面一起滚，不做贴底常驻 */
 .settings .key-group { padding: 4px 0 2px; }
-/* 最小高度下收紧一层间距，优先让表单和保存一屏放下 */
-@media (max-height: 460px) {
-  .settings { gap: 10px; }
-  .settings .sect { gap: 4px; }
-  .settings .sect > .hint { display: none; }
-  .settings .range { margin: 0; }
-}
 /* 设置页的滑块沿用密码页的样式 */
 .settings .range { margin: 2px 0 4px; }
 
 /* 字体列表：搜索框聚焦才展开；每行用该字体本身预览 */
 .font-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .font-pair > .group { min-width: 0; }
-@media (max-width: 700px) { .font-pair { grid-template-columns: 1fr; gap: 8px; } }
 .font-q { font-family: var(--ui); }
 /* 当前字体名：单行省略，和搜索框一起读 */
 .font-cur { font-size: var(--fs-hint); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -520,7 +512,6 @@ a:focus-visible,
 .group.open .font-list { display: block; }
 .font-row > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .font-local { flex: 0 0 auto; color: var(--dim); font-size: var(--fs-hint); }
-@media (max-height: 460px) { .font-list { max-height: 132px; } }
 
 /* 分段选择器：三选一的平铺按钮，不用下拉 */
 .seg {
@@ -682,19 +673,19 @@ a:focus-visible,
 .jed.bad { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 
 /* ───────── 密码 ───────── */
-/* 密码屏在上占整行宽度、打字员在下居中；屏幕是框、支架接在框下 */
+/* 密码屏在上、打字员在下居中；屏幕限宽 520px 居中，打字员放大与屏幕比例协调；屏幕是框、支架接在框下 */
 .pw-stage { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 auto; }
 /* 密码框做成显示器：粗边（6px）与小人线等效同宽，框下接倒T支架，横杠不超出屏框 */
-.pw-monitor { position: relative; display: flex; justify-content: center; width: 100%; margin-bottom: 10px; }
+.pw-monitor { position: relative; display: flex; justify-content: center; width: 100%; max-width: 520px; margin-bottom: 10px; }
 .pw-monitor .pw-card { width: 100%; }
 .pw-stand { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); width: 5px; height: 10px; background: var(--fg); }
-.pw-stand::after { content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 31px; height: 5px; border-radius: 2px; background: var(--fg); }
+.pw-stand::after { content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 44px; height: 5px; border-radius: 2px; background: var(--fg); }
 .pw-card::after { content: ''; position: absolute; right: 9px; bottom: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--fg); opacity: .55; }
 /* 线条小狗风：线色跟 --fg 走（暗色白线、浅色黑线），填充只盖一层极淡的面色 */
 .pw-guy {
   flex: 0 0 auto;
-  width: 160px;
-  height: 140px;
+  width: 256px;
+  height: 160px;
   --gu-line: var(--fg);
   --gu-fill: var(--card);
 }
@@ -702,9 +693,9 @@ a:focus-visible,
 .pw-guy .guy-deck-bg, .pw-guy .guy-torso, .pw-guy .guy-skull {
   fill: var(--gu-fill);
   stroke: var(--gu-line);
-  stroke-width: 1.25;
+  stroke-width: .75;
 }
-.pw-guy .guy-arm path { fill: none; stroke: var(--gu-line); stroke-width: 1.25; }
+.pw-guy .guy-arm path { fill: none; stroke: var(--gu-line); stroke-width: .75; }
 .pw-guy .guy-arm circle { fill: var(--gu-line); stroke: none; }
 /* 键帽是实心素块：底色 .7，按下时动画把不透明度推到 1（app.js 的 KEY_O 与这里同值） */
 .pw-guy .guy-keys rect { fill: var(--gu-line); stroke: none; opacity: .7; }
@@ -1048,11 +1039,8 @@ a:focus-visible,
 /* 页脚右端的内存读数：数字用等宽，避免跳动 */
 .mem b { font-family: var(--mono); font-weight: 500; color: var(--fg); font-variant-numeric: tabular-nums; }
 
-/* 折叠按钮贴着页脚左边，窄窗口先丢 ⌥Space 提示 */
+/* 折叠按钮贴着页脚左边 */
 .side-btn { margin-left: -6px; }
-@media (max-width: 660px) {
-  .foot .wide-only { display: none; }
-}
 
 .toast {
   position: fixed;

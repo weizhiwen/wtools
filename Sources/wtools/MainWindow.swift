@@ -17,7 +17,7 @@ enum ThemeMode: String {
 final class MainWindow: NSWindow {
     static let frameAutosaveName = "wtoolsMainWindow"
     static let defaultContentSize = NSSize(width: 880, height: 544)   // 880 / 1.618 ≈ 544
-    static let minContentSize = NSSize(width: 520, height: 400)
+    static let minContentSize = NSSize(width: 880, height: 544)   // 最小即默认尺寸，不再支持小窗
 
     var theme: ThemeMode = .system { didSet { applyTheme() } }
     /// 外观变了（含跟随系统时系统自己变），让上层重刷强调色的深浅
