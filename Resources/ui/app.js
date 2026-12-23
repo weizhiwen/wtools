@@ -1418,8 +1418,6 @@ function fmtNumber(n) {
 
 const calcIn = $('#calc-in');
 const calcOut = $('#calc-out');
-const calcEq = $('#calc-eq');
-const calcEqLines = [...calcEq.querySelectorAll('i')];
 const calcVal = $('#calc-val');
 const calcHist = $('#calc-hist');
 const calcClear = $('#calc-clear');
@@ -1449,14 +1447,6 @@ function playCalc(el, frames, options) {
 
 document.addEventListener('visibilitychange', stopCalcMotion);
 calcReduced.addEventListener('change', stopCalcMotion);
-
-function playCalcEq() {
-  if (calcReduced.matches || current !== 'calc' || document.hidden) return;
-  calcEqLines.forEach((line, idx) => {
-    playCalc(line, [{ transform: 'scaleX(0)', opacity: .3 }, { transform: 'scaleX(1)', opacity: 1 }],
-      { duration: 70, delay: idx * 60, easing: EASE_OUT, fill: 'backwards' });
-  });
-}
 
 function showResult(text, cls) {
   calcOut.className = cls;
@@ -1504,17 +1494,13 @@ function commitCalc() {
     const expr = calcIn.value.trim();
     copyText(shown);
     stopCalcMotion();
-    // 连续回车算同一条：只复制与重播等号，不重复记历史
-    if (!(history[0] && history[0].expr === expr && history[0].val === shown)) {
-      history.unshift({ expr, val: shown });
-      if (history.length > 30) history.pop();
-      renderHistory(true);
-    }
-    playCalcEq();
-    if (!calcReduced.matches) {
-      playCalc(calcOut, [{ transform: 'scale(1.07)' }, { transform: 'scale(1)' }],
-        { duration: 300, delay: 110, easing: EASE_SPRING });
-    }
+    // 回车后清空输入与结果，历史行保存这条计算
+    calcIn.value = '';
+    lastResult = '';
+    showResult('输入算式，回车复制结果', 'calc-out idle');
+    history.unshift({ expr, val: shown });
+    if (history.length > 30) history.pop();
+    renderHistory(true);
   } catch {
     stopCalcMotion(); /* 出错时回车不做事，也不补播等号 */
   }
@@ -1551,13 +1537,13 @@ function renderHistory(animate = false) {
     calcHist.append(row);
     rows.push(row);
   });
-  // 新行从顶部撑开；等号画完后才落位（延迟 170ms，接在结果弹起之后）
+  // 新行从顶部撑开
   if (animate && rows[0] && !calcReduced.matches) {
     const row = rows[0];
     const h = row.scrollHeight;
     row.style.overflow = 'hidden';
     trackCalc(row.animate([{ height: '0px', opacity: 0, transform: 'translateY(-10px)' }, { height: h + 'px', opacity: 1, transform: 'none' }],
-      { duration: 260, delay: 170, easing: EASE_OUT, fill: 'backwards' }))
+      { duration: 260, easing: EASE_OUT, fill: 'backwards' }))
       .finished.then(() => { row.style.height = ''; row.style.overflow = ''; }, () => { row.style.height = ''; row.style.overflow = ''; });
   }
 }
